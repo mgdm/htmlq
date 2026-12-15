@@ -5,8 +5,8 @@ mod link;
 mod pretty_print;
 
 use clap::Parser;
-use kuchikiki::traits::*;
 use kuchikiki::NodeRef;
+use kuchikiki::traits::*;
 use std::error::Error;
 use std::fs::File;
 use std::io;
@@ -108,18 +108,36 @@ fn main() -> Result<(), Box<dyn Error>> {
         _ => None,
     };
 
-    let remove_node_selector = config.remove_nodes.join(",");
-
-    document
+    let selected = document
         .select(&config.selector)
-        .expect("Failed to parse CSS selector")
-        .inspect(|noderef| {
-            let Ok(remove) = noderef.as_node().select_first(&remove_node_selector) else {
-                return;
-            };
+        .expect("Failed to parse CSS selector");
+    let selected: Box<dyn Iterator<Item = _>> = if config.remove_nodes.is_empty() {
+        Box::new(selected)
+    } else {
+        let remove_node_selector = config.remove_nodes.join(",");
+        // Capture both selections before detaching anything. Otherwise, detaching
+        // a child can also interrupt the iterator over output nodes.
+        let selected: Vec<_> = selected.collect();
+        let removals: Vec<_> = selected
+            .iter()
+            .flat_map(|node| {
+                node.as_node()
+                    .select(&remove_node_selector)
+                    .into_iter()
+                    .flatten()
+            })
+            .collect();
+        for removal in removals {
+            removal.as_node().detach();
+        }
 
-            remove.as_node().detach();
-        })
+        Box::new(selected.into_iter().filter(|node| {
+            node.as_node()
+                .ancestors()
+                .any(|ancestor| ancestor == document)
+        }))
+    };
+    selected
         .map(|node| {
             if let Some(base) = &base {
                 link::rewrite_relative_url(node.as_node(), &base)
