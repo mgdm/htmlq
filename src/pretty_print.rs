@@ -33,6 +33,9 @@ fn is_inline(name: &str) -> bool {
 struct PrettyPrint<W: Write> {
     indent: usize,
     previous_was_block: bool,
+    // After an inline end tag, wait for the next tag to distinguish a
+    // meaningful separator from indentation before a block boundary.
+    inline_gap: Option<String>,
     inner: HtmlSerializer<W>,
 }
 
@@ -42,6 +45,13 @@ impl<W: Write> Serializer for PrettyPrint<W> {
         AttrIter: Iterator<Item = AttrRef<'a>>,
     {
         let inline = is_inline(&name.local);
+        if let Some(gap) = self
+            .inline_gap
+            .take()
+            .filter(|gap| inline && !gap.is_empty())
+        {
+            self.inner.write_text(&gap)?;
+        }
         if !inline || self.previous_was_block {
             self.inner.writer.write_all(b"\n")?;
             self.inner.writer.write_all(&vec![b' '; self.indent])?;
@@ -58,7 +68,9 @@ impl<W: Write> Serializer for PrettyPrint<W> {
 
         if is_inline(&name.local) {
             self.previous_was_block = false;
+            self.inline_gap = Some(String::new());
         } else {
+            self.inline_gap = None;
             self.inner.writer.write_all(b"\n")?;
             self.inner.writer.write_all(&vec![b' '; self.indent])?;
             self.previous_was_block = true;
@@ -69,8 +81,12 @@ impl<W: Write> Serializer for PrettyPrint<W> {
 
     fn write_text(&mut self, text: &str) -> io::Result<()> {
         if text.trim().is_empty() {
+            if let Some(gap) = &mut self.inline_gap {
+                gap.push_str(text);
+            }
             Ok(())
         } else {
+            self.inline_gap = None;
             if self.previous_was_block {
                 self.inner.writer.write_all(b"\n")?;
                 self.inner.writer.write_all(&vec![b' '; self.indent])?;
@@ -82,6 +98,7 @@ impl<W: Write> Serializer for PrettyPrint<W> {
     }
 
     fn write_comment(&mut self, text: &str) -> io::Result<()> {
+        self.inline_gap = None;
         self.inner.write_comment(text)
     }
 
@@ -99,6 +116,7 @@ pub fn pretty_print(node: &NodeRef) -> String {
     let mut pp = PrettyPrint {
         indent: 0,
         previous_was_block: false,
+        inline_gap: None,
         inner: HtmlSerializer::new(
             &mut content,
             SerializeOpts {
