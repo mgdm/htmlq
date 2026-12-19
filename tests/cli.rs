@@ -35,4 +35,14 @@ cmd_success_tests!(
         ["#my-id", "--remove-nodes", "a"],
         "<div id=\"my-id\"></div>\n",
     ),
+    pretty_preserves_inline_whitespace: (
+        "<code>x</code> <code>y</code><b>z</b>\n  <i>w</i>&nbsp;<em>v</em>",
+        ["-p", "body"],
+        "\n<body><code>x</code> <code>y</code><b>z</b>\n  <i>w</i>&nbsp;<em>v</em>\n</body>\n"
+    ),
+    pretty_discards_block_indentation: (
+        "<div>\n  <span>x</span>\n</div>",
+        ["-p", "body"],
+        "\n<body>\n  <div><span>x</span>\n  </div>\n</body>\n"
+    ),
 );
