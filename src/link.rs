@@ -3,6 +3,14 @@ use kuchikiki::NodeRef;
 use url::Url;
 
 pub fn rewrite_relative_url(node: &NodeRef, base: &Url) {
+    // The matched node may be a container (e.g. a `div`) rather than a link
+    // itself, so rewrite links anywhere inside it, including the node.
+    for descendant in node.inclusive_descendants() {
+        rewrite_element_url(&descendant, base);
+    }
+}
+
+fn rewrite_element_url(node: &NodeRef, base: &Url) {
     let Some(elem) = node.as_element() else {
         return;
     };
@@ -11,18 +19,20 @@ pub fn rewrite_relative_url(node: &NodeRef, base: &Url) {
         || local_name!("area") == elem.name.local)
     {
         return;
-    };
+    }
     let mut attrs = elem.attributes.borrow_mut();
 
-    if attrs.contains("href") {
-        let Some(url) = attrs.get_mut("href") else {
-            return;
-        };
-        if url.starts_with("////") {
-            *url = url.trim_start_matches('/').to_string();
-            return;
-        }
-        let new_url = base.join(url).ok().unwrap_or_else(|| base.to_owned());
+    let Some(url) = attrs.get("href").map(str::to_owned) else {
+        return;
+    };
+    if url.starts_with("////") {
+        attrs.insert("href", url.trim_start_matches('/').to_string());
+        return;
+    }
+    // Leave hrefs that cannot be resolved against the base (for example an
+    // out-of-range port) exactly as they are, rather than replacing them
+    // with the base URL itself.
+    if let Ok(new_url) = base.join(&url) {
         attrs.insert("href", new_url.to_string());
     }
 }
@@ -119,6 +129,10 @@ mod tests {
         do_not_rewrite_absolute_url: (
             "<html><head></head><body><a href=\"https://example.org/foo/bar\">Hello</a></body></html>".to_string(),
             "<html><head></head><body><a href=\"https://example.org/foo/bar\">Hello</a></body></html>".to_string(),
+        ),
+        leave_unresolvable_href_unchanged: (
+            "<html><head></head><body><a href=\"https://example.org:99999/foo\">Hello</a></body></html>".to_string(),
+            "<html><head></head><body><a href=\"https://example.org:99999/foo\">Hello</a></body></html>".to_string(),
         ),
     }
 
