@@ -35,4 +35,14 @@ cmd_success_tests!(
         ["#my-id", "--remove-nodes", "a"],
         "<div id=\"my-id\"></div>\n",
     ),
+    base_rewrites_descendant_links: (
+        "<html><head></head><body><div><a href=\"/foo\">Hello</a><p><a href=\"bar\">World</a></p></div></body></html>",
+        ["div", "--base", "https://example.com/dir/"],
+        "<div><a href=\"https://example.com/foo\">Hello</a><p><a href=\"https://example.com/dir/bar\">World</a></p></div>\n",
+    ),
+    base_leaves_unresolvable_href_unchanged: (
+        "<html><head></head><body><a href=\"https://example.com:99999/foo\">Hello</a></body></html>",
+        ["a", "--base", "https://example.com/"],
+        "<a href=\"https://example.com:99999/foo\">Hello</a>\n",
+    ),
 );
